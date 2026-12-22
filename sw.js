@@ -1,11 +1,13 @@
-// Gør appen brugbar offline. Nyeste version hentes, når der er net; ellers bruges kopien.
-const CACHE = 'notesbog-1';
+// Gør appen brugbar offline. Hver version hentes og gemmes samlet, så filer fra to versioner
+// aldrig blandes. VERSION sættes af "npm run stamp"; en test fejler, hvis den er glemt.
+const VERSION = 'ae20f283da';
+const CACHE = `notesbog-${VERSION}`;
 const FILES = [
   './', 'app.css', 'manifest.webmanifest',
-  'js/app.js', 'js/store.js', 'js/mentions.js', 'js/dates.js',
+  'js/app.js', 'js/backup.js', 'js/dates.js', 'js/factsheet.js', 'js/mentions.js',
+  'js/search.js', 'js/store.js', 'js/ui.js',
   'icons/icon-192.png', 'icons/apple-touch-icon.png',
 ];
-const WAIT_MS = 2500;
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE)
@@ -25,17 +27,5 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   const key = e.request.mode === 'navigate' ? './' : e.request;
-
-  const fresh = fetch(e.request.url, { cache: 'no-cache' }).then(async res => {
-    if (res.ok) await (await caches.open(CACHE)).put(key, res.clone());
-    return res;
-  });
-  e.waitUntil(fresh.catch(() => {}));
-
-  e.respondWith((async () => {
-    const cached = await caches.match(key);
-    if (!cached) return fresh;
-    const timeout = new Promise(r => setTimeout(() => r(cached), WAIT_MS));
-    return Promise.race([fresh.then(r => (r.ok ? r : cached), () => cached), timeout]);
-  })());
+  e.respondWith(caches.open(CACHE).then(c => c.match(key)).then(hit => hit ?? fetch(e.request)));
 });

@@ -1,84 +1,49 @@
 import * as store from './store.js';
-import { localISO, longDay, relativeDay } from './dates.js';
+import {
+  countdown, dateText, findDate, localISO, longDay, monthTitle, relativeDay, soon, upcoming,
+} from './dates.js';
+import { exportFiles, merge, readBackup, zip } from './backup.js';
+import { KINDS, openFactSheet } from './factsheet.js';
+import { hits, searchNotes, searchPeople, snippet, terms } from './search.js';
+import { avatar, h, icon, newId, toast } from './ui.js';
 import {
   cleanName, findMentions, findUnlinked, renameInText, sameName, suggest,
 } from './mentions.js';
 
 const { notes, people } = store;
 const app = document.getElementById('app');
-const toastEl = document.getElementById('toast');
 const INKS = 8;
 const DEFAULT_FIELDS = ['Relation', 'Fødselsdag', 'Partner', 'Børn', 'Studie eller arbejde', 'Kan lide'];
 
 // ---------- Hjælpere ----------
-
-function h(tag, props = {}, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (v == null || v === false) continue;
-    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (k in el && typeof v !== 'string') el[k] = v;
-    else el.setAttribute(k, v);
-  }
-  el.append(...kids.flat().filter(k => k != null && k !== false));
-  return el;
-}
-
-const PATHS = {
-  back: 'm15 5-7 7 7 7',
-  note: 'M6 3h9l4 4v14H6zM9 11h7M9 15h7',
-  people: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7M18.5 14.5A7 7 0 0 1 22 21',
-  plus: 'M12 5v14M5 12h14',
-  trash: 'M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13',
-  close: 'm7 7 10 10M17 7 7 17',
-};
-function icon(name) {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS(ns, 'path');
-  path.setAttribute('d', PATHS[name]);
-  svg.append(path);
-  return svg;
-}
-
-const newId = () => crypto.randomUUID?.() ??
-  [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 const sortedPeople = () => [...people.values()].sort((a, b) => a.name.localeCompare(b.name, 'da'));
 const sortedNotes = () => [...notes.values()]
   .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
 const findByName = name => [...people.values()].find(p => sameName(p.name, name));
 
-function initials(name) {
-  const w = name.split(' ').filter(Boolean);
-  return ([...(w[0] ?? '?')][0] + (w.length > 1 ? [...w.at(-1)][0] : '')).toLocaleUpperCase('da');
-}
-const avatar = p => h('span', { class: `avatar ink${p.ink}`, 'aria-hidden': 'true' }, initials(p.name || '?'));
-
 /** Tekst med navne i personens egen farve. Den samlede tekst er tegn for tegn den samme som i noten. */
-function richText(text, asLinks) {
+function richText(text, asLinks, find = []) {
   const out = document.createDocumentFragment();
   let pos = 0;
+  const plain = (from, to) => {
+    for (const [s, e] of hits(text.slice(from, to), find)) {
+      const start = Math.max(from, pos);
+      out.append(text.slice(start, from + s), h('mark', {}, text.slice(from + s, from + e)));
+      pos = from + e;
+    }
+    out.append(text.slice(Math.max(from, pos), to));
+  };
   for (const m of findMentions(text, people.values())) {
     const label = text.slice(m.start, m.end);
-    out.append(text.slice(pos, m.start), asLinks
+    plain(pos, m.start);
+    out.append(asLinks
       ? h('a', { class: `mention ink${m.person.ink}`, href: `#/person/${m.person.id}` }, label)
       : h('span', { class: `mention ink${m.person.ink}` }, label));
     pos = m.end;
   }
-  out.append(text.slice(pos));
+  plain(pos, text.length);
   return out;
-}
-
-let toastTimer;
-function toast(message, action) {
-  clearTimeout(toastTimer);
-  const hide = () => toastEl.replaceChildren();
-  toastEl.replaceChildren(h('div', { class: 'toast' }, h('span', {}, message),
-    action && h('button', { type: 'button', onclick: () => { hide(); action.run(); } }, action.label)));
-  toastTimer = setTimeout(hide, action ? 7000 : 4000);
 }
 
 const saveFailed = err => {
@@ -97,16 +62,48 @@ function draftPerson(name = '') {
   for (const p of people.values()) used[p.ink]++;
   return {
     id: newId(), name, ink: used.indexOf(Math.min(...used)), createdAt: Date.now(), updatedAt: 0,
-    fields: DEFAULT_FIELDS.map(label => ({ id: newId(), label, value: '' })),
+    fields: DEFAULT_FIELDS.map(label => ({ id: newId(), label, value: '' })), facts: [],
   };
 }
 
 function addPerson(name) {
   const existing = findByName(name);
   if (existing) return existing;
-  const p = draftPerson(name);
+  const p = draftPerson(name[0].toLocaleUpperCase('da') + name.slice(1));
   store.save('people', p);
   return p;
+}
+
+function openFact(opts) {
+  openFactSheet({
+    ...opts,
+    people: sortedPeople,
+    addPerson,
+    onSave: (person, fact, oldPerson) => {
+      if (opts.fact && oldPerson && oldPerson !== person) {
+        oldPerson.facts = oldPerson.facts.filter(f => f.id !== fact.id);
+        store.save('people', oldPerson);
+      }
+      const at = person.facts.findIndex(f => f.id === fact.id);
+      if (at < 0) person.facts.push(fact);
+      else person.facts[at] = fact;
+      store.save('people', person);
+      refresh();
+      toast(`Gemt på ${person.name}.`, shown === `/person/${person.id}` ? null
+        : { label: 'Se kort', run: () => go(`/person/${person.id}`) });
+    },
+    onDelete: opts.fact && (() => {
+      const { person, fact } = opts;
+      const at = person.facts.findIndex(f => f.id === fact.id);
+      person.facts.splice(at, 1);
+      store.save('people', person);
+      refresh();
+      toast(`${KINDS[fact.kind]} er slettet.`, {
+        label: 'Fortryd',
+        run: () => { person.facts.splice(at, 0, fact); store.save('people', person); refresh(); },
+      });
+    }),
+  });
 }
 
 function deleteWithUndo(kind, row, message, parent) {
@@ -159,7 +156,14 @@ app.addEventListener('click', e => {
   else go(path);
 });
 
+/** Tegn skærmen igen uden at flytte læserens plads. */
+function refresh() {
+  rememberScroll();
+  render();
+}
+
 function render(opts = {}) {
+  document.querySelectorAll('dialog').forEach(d => d.close());
   leave();
   leave = () => {};
   const path = route();
@@ -170,6 +174,8 @@ function render(opts = {}) {
   if (name === 'note' && note) view = noteView(note, opts);
   else if (name === 'person' && person) view = personView(person);
   else if (name === 'personer') view = peopleList();
+  else if (name === 'kommende') view = datesView();
+  else if (name === 'kopi') view = backupView();
   else {
     if (path !== '/noter') history.replaceState({ depth }, '', '#/noter');
     view = noteList();
@@ -184,10 +190,14 @@ function tabs(current) {
   const tab = (id, label, ic) => h('a', {
     href: `#/${id}`, 'aria-current': current === id ? 'page' : null,
   }, icon(ic), label);
+  const [label, run] = {
+    noter: ['Ny note', () => startNote()],
+    personer: ['Ny person', startPerson],
+    kommende: ['Ny dato', () => openFact({ kind: 'begivenhed' })],
+  }[current];
   return h('nav', { class: 'tabs', 'aria-label': 'Hovedmenu' },
-    tab('noter', 'Noter', 'note'), tab('personer', 'Personer', 'people'),
-    h('button', { type: 'button', class: 'new', onclick: current === 'noter' ? () => startNote() : startPerson },
-      icon('plus'), current === 'noter' ? 'Ny note' : 'Ny person'));
+    tab('noter', 'Noter', 'note'), tab('personer', 'Personer', 'people'), tab('kommende', 'Kommende', 'dates'),
+    h('button', { type: 'button', class: 'new', 'aria-label': label, onclick: run }, icon('plus'), h('span', {}, label)));
 }
 
 function startNote(text) {
@@ -210,25 +220,73 @@ const backBar = (parent, ...actions) => h('header', { class: 'bar' },
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
 const isInstalled = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 
+let query = '';
+
+/** Søgefelt øverst på en liste. Mens der søges, erstatter resultaterne listen. */
+function searchable(list) {
+  const results = h('div', { class: 'results', 'aria-live': 'polite' });
+  const input = h('input', {
+    type: 'search', placeholder: 'Søg i noter og personer', 'aria-label': 'Søg i noter og personer',
+    autocomplete: 'off', autocapitalize: 'none', enterkeyhint: 'search',
+  });
+  input.value = query;
+  function show() {
+    query = input.value;
+    const ts = terms(query);
+    list.hidden = ts.length > 0;
+    results.hidden = !ts.length;
+    if (!ts.length) return;
+    const who = searchPeople(people.values(), ts);
+    const what = searchNotes(sortedNotes(), ts, longDay);
+    results.replaceChildren(...[
+      who.length && h('section', { class: 'day' }, h('h2', {}, 'Personer'),
+        h('ul', {}, who.map(({ person: p, why }) => personRow(p, why && richText(why, false, ts))))),
+      what.length && h('section', { class: 'day' }, h('h2', {}, 'Noter'),
+        h('ul', {}, what.map(n => noteRow(n, ts)))),
+      !who.length && !what.length && h('p', { class: 'none' }, `Intet fundet om »${query.trim()}«.`),
+    ].filter(Boolean));
+  }
+  input.addEventListener('input', show);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
+  show();
+  return [h('label', { class: 'search' }, icon('search'), input), results, list];
+}
+
+const noteRow = (n, ts) => h('li', {}, h('a', { class: 'row', href: `#/note/${n.id}` },
+  ts && h('span', { class: 'sub' }, relativeDay(n.date)),
+  h('span', { class: 'preview' }, richText(ts ? snippet(n.text.trim(), ts) : n.text.trim(), false, ts))));
+
+const personRow = (p, sub) => h('li', {}, h('a', { class: 'row person', href: `#/person/${p.id}` }, avatar(p),
+  h('span', { class: 'who' }, h('strong', {}, p.name), sub && h('span', { class: 'sub' }, sub))));
+
+const dateRow = x => h('li', {}, h('a', { class: 'row person', href: `#/person/${x.person.id}` }, avatar(x.person),
+  h('span', { class: 'who' }, h('strong', {}, x.person.name), h('span', { class: 'what' }, x.text)),
+  h('span', { class: 'when' }, h('span', {}, dateText(x.date).replace(/ \d{4}$/, '')),
+    h('span', { class: 'sub' }, countdown(x.date)))));
+
 function noteList() {
   const list = sortedNotes();
-  const days = Object.entries(Object.groupBy?.(list, n => n.date) ??
-    list.reduce((o, n) => ((o[n.date] ??= []).push(n), o), {}));
+  const days = new Map();
+  for (const n of list) days.set(n.date, [...(days.get(n.date) ?? []), n]);
+  const near = soon(upcoming(people.values()));
   return {
     el: h('main', { class: 'view' },
       h('div', { class: 'scroll' },
-        h('h1', { class: 'title' }, 'Noter'),
+        h('div', { class: 'top' }, h('h1', { class: 'title' }, 'Noter'),
+          h('a', { class: 'tool', href: '#/kopi', 'aria-label': 'Sikkerhedskopi' }, icon('safe'))),
         isIOS && !isInstalled && h('p', { class: 'hint' },
           h('strong', {}, 'Læg Notesbog på hjemmeskærmen, før du skriver. '),
           'Tryk på Del og derefter Føj til hjemmeskærm. Noter, du skriver her i browseren, følger ikke med over i appen.'),
-        !list.length && h('div', { class: 'empty' },
-          h('p', { class: 'big' }, 'Hvem har du talt med i dag?'),
-          h('p', {}, 'Skriv en note, og sæt @ foran et navn. Så samler Notesbog alt om personen ét sted.')),
-        days.map(([date, items]) => h('section', { class: 'day' },
-          h('h2', {}, relativeDay(date)),
-          h('ul', {}, items.map(n => h('li', {},
-            h('a', { class: 'row', href: `#/note/${n.id}` },
-              h('span', { class: 'preview' }, richText(n.text.trim(), false))))))))),
+        !list.length && !people.size
+          ? h('div', { class: 'empty' },
+            h('p', { class: 'big' }, 'Hvem har du talt med i dag?'),
+            h('p', {}, 'Skriv en note, og sæt @ foran et navn. Så samler Notesbog alt om personen ét sted.'),
+            h('a', { class: 'plain', href: '#/kopi' }, 'Hent noter fra en kopi'))
+          : searchable(h('div', {},
+            backupHint(),
+            near.length > 0 && h('section', { class: 'day near' }, h('h2', {}, 'Snart'), h('ul', {}, near.map(dateRow))),
+            [...days].map(([date, items]) => h('section', { class: 'day' },
+              h('h2', {}, relativeDay(date)), h('ul', {}, items.map(n => noteRow(n)))))))),
       tabs('noter')),
   };
 }
@@ -269,14 +327,18 @@ function noteView(note, { edit }) {
     const linked = [...new Set(findMentions(text, people.values()).map(m => m.person))];
     // Under skrivning vises forslagene lige over tastaturet i stedet.
     const loose = area.hidden ? findUnlinked(text, people.values()) : [];
-    const key = JSON.stringify([linked.map(p => p.id), loose.map(l => l.person.id)]);
+    const canSave = area.hidden && !!text.trim();
+    const key = JSON.stringify([linked.map(p => p.id), loose.map(l => l.person.id), canSave]);
     if (key === chipKey) return;
     chipKey = key;
     chips.replaceChildren(
       ...linked.map(p => h('a', { class: 'chip', href: `#/person/${p.id}` }, avatar(p), p.name)),
       ...loose.map(({ person: p }) => h('button', {
         type: 'button', class: 'chip loose', onmousedown: e => e.preventDefault(), onclick: () => link(p),
-      }, icon('plus'), `Knyt til ${p.name}`)));
+      }, icon('plus'), `Knyt til ${p.name}`)),
+      ...(canSave ? [h('button', {
+        type: 'button', class: 'chip loose', onclick: () => openFact({ person: linked.length === 1 ? linked[0] : null, note }),
+      }, icon('plus'), 'Gem fakta eller citat')] : []));
   }
   function link(p) {
     const hit = findUnlinked(text, people.values()).find(l => l.person.id === p.id);
@@ -306,7 +368,49 @@ function noteView(note, { edit }) {
     replace(s.start, s.end, insert, s.start + p.name.length + 1 + (spaced && rest[0] !== '\n' || insert.endsWith(' ') ? 1 : 0));
   }
 
+  // ---------- Markeret tekst → gem på en person ----------
+  let saving = false; // viser bjælken lige nu knapper til den markerede tekst?
+  let selectionTimer;
+  function selected() {
+    if (!area.hidden) {
+      return document.activeElement === area && area.selectionEnd > area.selectionStart
+        ? [area.selectionStart, area.selectionEnd] : null;
+    }
+    const sel = getSelection();
+    if (sel.isCollapsed || !sel.rangeCount) return null;
+    const r = sel.getRangeAt(0);
+    if (!read.contains(r.startContainer) || !read.contains(r.endContainer) || !text) return null;
+    const before = document.createRange();
+    before.setStart(read, 0);
+    before.setEnd(r.startContainer, r.startOffset);
+    const start = before.toString().length;
+    return [start, start + r.toString().length];
+  }
+  function showSaving([start, end]) {
+    saving = true;
+    const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+    const lineEnd = (text.indexOf('\n', end) + 1 || text.length + 1) - 1;
+    const all = findMentions(text, people.values());
+    const within = (a, b) => all.filter(m => m.start < b && m.end > a).map(m => m.person);
+    const who = [...new Set([...within(start, end), ...within(lineStart, lineEnd), ...all.map(m => m.person)])];
+    const quote = text.slice(start, end);
+    const button = (p, label) => h('button', {
+      type: 'button', class: 'pick', onmousedown: e => e.preventDefault(),
+      onclick: () => {
+        clearTimeout(selectionTimer);
+        area.blur();
+        getSelection().removeAllRanges();
+        openFact({ person: p, text: quote, note });
+      },
+    }, p ? avatar(p) : icon('plus'), label);
+    helper.hidden = false;
+    helper.replaceChildren(...who.slice(0, 5).map(p => button(p, `Gem på ${p.name}`)),
+      button(null, who.length ? 'En anden' : 'Gem på en person'));
+    helper.scrollLeft = 0;
+  }
+
   function showHelper() {
+    saving = false;
     helper.hidden = area.hidden;
     if (area.hidden) return;
     const s = area.selectionStart === area.selectionEnd
@@ -355,7 +459,14 @@ function noteView(note, { edit }) {
     // Skifter brugeren blot til en anden app, skal noten stå klar til at skrive videre i.
     if (document.hasFocus()) stopEdit();
   });
-  const onSelection = () => { if (document.activeElement === area) showHelper(); };
+  const onSelection = () => {
+    clearTimeout(selectionTimer);
+    const sel = selected();
+    if (sel) showSaving(sel);
+    // iOS fjerner markeringen, når man rammer knappen. Vent, så trykket når frem.
+    else if (saving) selectionTimer = setTimeout(showHelper, 400);
+    else if (document.activeElement === area) showHelper();
+  };
   document.addEventListener('selectionchange', onSelection);
 
   read.addEventListener('click', e => {
@@ -372,6 +483,7 @@ function noteView(note, { edit }) {
   showRead();
   showChips();
   leave = () => {
+    clearTimeout(selectionTimer);
     document.removeEventListener('selectionchange', onSelection);
     if (!drafts[note.id] && notes.has(note.id) && !note.text.trim()) store.remove('notes', note.id);
   };
@@ -405,26 +517,158 @@ function offsetAt(root, e, fallback) {
   return Math.min(range.toString().length, fallback);
 }
 
-// ---------- Personer ----------
+// ---------- Personliste ----------
 
 function peopleList() {
   const list = sortedPeople();
+  const about = p => {
+    const f = p.fields.find(x => x.value.trim());
+    return f ? (f.label === 'Relation' ? f.value : `${f.label}: ${f.value}`) : p.facts[0]?.text;
+  };
   return {
     el: h('main', { class: 'view' },
       h('div', { class: 'scroll' },
         h('h1', { class: 'title' }, 'Personer'),
-        !list.length && h('div', { class: 'empty' },
-          h('p', { class: 'big' }, 'Ingen personer endnu'),
-          h('p', {}, 'De dukker op her, når du skriver @ og et navn i en note. Du kan også oprette dem selv.')),
-        h('ul', { class: 'people' }, list.map(p => {
-          const f = p.fields.find(x => x.value.trim());
-          return h('li', {}, h('a', { class: 'row person', href: `#/person/${p.id}` }, avatar(p),
-            h('span', { class: 'who' }, h('strong', {}, p.name),
-              f && h('span', { class: 'sub' }, f.label === 'Relation' ? f.value : `${f.label}: ${f.value}`))));
-        }))),
+        list.length
+          ? searchable(h('ul', {}, list.map(p => personRow(p, about(p)))))
+          : h('div', { class: 'empty' },
+            h('p', { class: 'big' }, 'Ingen personer endnu'),
+            h('p', {}, 'De dukker op her, når du skriver @ og et navn i en note. Du kan også oprette dem selv.'))),
       tabs('personer')),
   };
 }
+
+// ---------- Kommende datoer ----------
+
+function datesView() {
+  const months = new Map();
+  for (const x of upcoming(people.values())) {
+    const m = x.date.slice(0, 7);
+    months.set(m, [...(months.get(m) ?? []), x]);
+  }
+  return {
+    el: h('main', { class: 'view' },
+      h('div', { class: 'scroll' },
+        h('h1', { class: 'title' }, 'Kommende'),
+        !months.size && h('div', { class: 'empty' },
+          h('p', { class: 'big' }, 'Ingen datoer det næste år'),
+          h('p', {}, 'Udfyld en fødselsdag på et personkort, eller gem en begivenhed med en dato. Så står den her.')),
+        [...months].map(([m, items]) => h('section', { class: 'day dates' },
+          h('h2', {}, monthTitle(m)), h('ul', {}, items.map(dateRow))))),
+      tabs('kommende')),
+  };
+}
+
+// ---------- Sikkerhedskopi ----------
+
+const COPY_KEY = 'notesbog-kopi';
+const DAY = 864e5;
+const copyInfo = () => { try { return JSON.parse(localStorage.getItem(COPY_KEY)) ?? {}; } catch { return {}; } };
+const setCopyInfo = patch => {
+  try { localStorage.setItem(COPY_KEY, JSON.stringify({ ...copyInfo(), ...patch })); } catch { /* Kun en påmindelse. */ }
+};
+const newest = () => Math.max(0, ...[...notes.values(), ...people.values()].map(x => x.updatedAt));
+
+function backupHint() {
+  const { at = 0, snooze = 0 } = copyInfo();
+  const oldest = Math.min(...[...notes.values()].map(n => n.createdAt));
+  const due = notes.size > 0 && newest() > at && Date.now() - (at || oldest) > (at ? 7 : 1) * DAY;
+  if (!due || Date.now() < snooze) return null;
+  const box = h('div', { class: 'hint' },
+    h('p', {}, h('strong', {}, at ? 'Det er over en uge siden, du gemte en kopi. ' : 'Du har ingen kopi af dine noter. '),
+      'De findes kun på denne telefon.'),
+    h('div', { class: 'hint-actions' },
+      h('button', { type: 'button', class: 'strong', onclick: async () => { if (await saveCopy()) box.remove(); } }, 'Gem kopi'),
+      h('button', { type: 'button', onclick: () => { setCopyInfo({ snooze: Date.now() + 2 * DAY }); box.remove(); } }, 'Senere')));
+  return box;
+}
+
+async function saveCopy() {
+  const now = new Date();
+  const name = `Notesbog ${localISO(now)}.zip`;
+  const blob = zip(exportFiles([...notes.values()], sortedPeople(), now), now);
+  const file = new File([blob], name, { type: 'application/zip' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        console.error(err);
+        toast('Kopien blev ikke gemt. Prøv igen.');
+      }
+      return false;
+    }
+  } else {
+    const a = h('a', { href: URL.createObjectURL(blob), download: name });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+  setCopyInfo({ at: now.getTime() });
+  toast('Kopien er lavet.');
+  return true;
+}
+
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const amount = (n, p) => `${count(n, 'note', 'noter')} og ${count(p, 'person', 'personer')}`;
+
+function backupView() {
+  const status = h('p', {});
+  const showStatus = () => {
+    const { at } = copyInfo();
+    status.textContent = !at ? 'Du har ikke gemt en kopi endnu.'
+      : `Seneste kopi: ${relativeDay(localISO(new Date(at))).toLowerCase()}.${newest() > at ? ' Du har ændret noget siden.' : ' Alt er med.'}`;
+  };
+  showStatus();
+  const preview = h('div', { 'aria-live': 'polite' });
+  const pick = h('input', { type: 'file', class: 'file', 'aria-label': 'Vælg en kopi' });
+  pick.addEventListener('change', async () => {
+    const [file] = pick.files;
+    pick.value = '';
+    if (!file) return;
+    try {
+      const copy = await readBackup(file);
+      const day = new Date(copy.savedAt);
+      preview.replaceChildren(h('div', { class: 'hint' },
+        h('p', {}, h('strong', {}, `Kopi${Number.isNaN(+day) ? '' : ` fra ${dateText(localISO(day))}`}: ${amount(copy.notes.length, copy.people.length)}. `),
+          'Det lægges sammen med det, du har nu. Intet på telefonen slettes, og den nyeste udgave af en note vinder.'),
+        h('div', { class: 'hint-actions' },
+          h('button', { type: 'button', class: 'strong', onclick: () => restore(copy) }, 'Gendan'),
+          h('button', { type: 'button', onclick: () => preview.replaceChildren() }, 'Annullér'))));
+    } catch (err) {
+      console.error(err);
+      preview.replaceChildren(h('p', { class: 'error' },
+        'Filen er ikke en kopi fra Notesbog. Vælg en fil, der hedder Notesbog og en dato.'));
+    }
+  });
+  async function restore(copy) {
+    const rows = merge(copy, notes.values(), people.values());
+    try {
+      await store.saveAll(rows);
+    } catch (err) {
+      console.error(err);
+      preview.replaceChildren(h('p', { class: 'error' }, 'Kopien kunne ikke hentes, og intet er ændret. Tjek, om telefonen mangler plads.'));
+      return;
+    }
+    preview.replaceChildren();
+    showStatus();
+    toast(rows.notes.length + rows.people.length ? `Hentet: ${amount(rows.notes.length, rows.people.length)}.` : 'Du havde allerede det hele.');
+  }
+  return {
+    el: h('main', { class: 'view' }, backBar('/noter'),
+      h('div', { class: 'scroll page' },
+        h('h1', { class: 'title' }, 'Sikkerhedskopi'),
+        h('p', {}, 'Dine noter findes kun på denne telefon. Gem en kopi et sted, du stoler på, så du ikke mister dem.'),
+        status,
+        h('button', { type: 'button', class: 'main', onclick: async () => { await saveCopy(); showStatus(); } }, 'Gem kopi'),
+        h('p', { class: 'sub' }, 'Vælg Arkiver i delemenuen, og derefter iCloud Drive. Kopien er ikke låst med kode. Den indeholder også dine noter som Markdown-filer, der kan åbnes i Obsidian.'),
+        h('h2', {}, 'Gendan fra en kopi'),
+        h('p', {}, 'Brug den på en ny telefon, eller hvis du har slettet appen.'),
+        h('label', { class: 'plain filepick' }, pick, 'Vælg en kopi'),
+        preview)),
+  };
+}
+
+// ---------- Personkort ----------
 
 function autoGrow(area) {
   area.style.height = 'auto';
@@ -464,7 +708,7 @@ function personView(person) {
       setName(next);
       badge.replaceChildren(avatar(person));
       showTimeline();
-      about.disabled = false;
+      about.disabled = addFact.disabled = false;
       about.lastChild.textContent = `Ny note om ${person.name}`;
     }
     if (!next) name.value = person.name;
@@ -474,11 +718,20 @@ function personView(person) {
 
   const fieldsEl = h('div', { class: 'fields' });
   function fieldRow(f) {
-    const value = h('textarea', { rows: 1, 'aria-label': f.label || 'Indhold', placeholder: 'Tilføj' });
+    const isBirthday = f.label === 'Fødselsdag' && !f.custom;
+    const value = h('textarea', { rows: 1, 'aria-label': f.label || 'Indhold', placeholder: isBirthday ? 'Fx 22. august 1990' : 'Tilføj' });
     value.value = f.value;
     value.addEventListener('input', () => { f.value = value.value; touch(); autoGrow(value); });
     if (DEFAULT_FIELDS.includes(f.label) && !f.custom) {
-      return h('label', { class: 'field' }, h('span', { class: 'label' }, f.label), value);
+      const row = h('label', { class: 'field' }, h('span', { class: 'label' }, f.label), value);
+      if (isBirthday) {
+        const help = h('p', { class: 'sub help' }, 'Skriv dag og måned, fx 22. august. Så kommer den med under Kommende.');
+        const check = () => { help.hidden = !f.value.trim() || findDate(f.value, { whole: true })?.date.length === 10; };
+        value.addEventListener('change', check);
+        check();
+        row.append(help);
+      }
+      return row;
     }
     const label = h('input', { class: 'label', 'aria-label': 'Feltets navn', placeholder: 'Fx Yndlingsis' });
     label.value = f.label;
@@ -502,9 +755,20 @@ function personView(person) {
     }, icon('close')));
     return row;
   }
-  fieldsEl.append(...person.fields.map(fieldRow));
+  // Tomme standardfelter ligger som små knapper, så det, du ved, står øverst.
+  const isFilled = f => f.custom || f.value.trim() || !DEFAULT_FIELDS.includes(f.label);
+  fieldsEl.append(...person.fields.filter(isFilled).map(fieldRow));
+  const unused = person.fields.filter(f => !isFilled(f)).map(f => h('button', {
+    type: 'button', class: 'chip loose',
+    onclick: e => {
+      const row = fieldRow(f);
+      fieldsEl.append(row);
+      row.querySelector('textarea').focus();
+      e.currentTarget.remove();
+    },
+  }, icon('plus'), f.label));
   const addField = h('button', {
-    type: 'button', class: 'plain',
+    type: 'button', class: 'chip loose',
     onclick: () => {
       const f = { id: newId(), label: '', value: '', custom: true };
       person.fields.push(f);
@@ -513,12 +777,28 @@ function personView(person) {
       fieldsEl.append(row);
       row.querySelector('input').focus();
     },
-  }, icon('plus'), 'Tilføj felt');
+  }, icon('plus'), 'Eget felt');
 
   const about = h('button', {
     type: 'button', class: 'plain', disabled: !person.name,
     onclick: () => { commitName(); startNote(`@${person.name} `); },
   }, icon('plus'), `Ny note om ${person.name || 'personen'}`);
+
+  const factRow = f => h('li', { class: `fact ${f.kind}` },
+    h('button', { type: 'button', class: 'fact-text', 'aria-label': `Ret: ${f.text}`, onclick: () => openFact({ fact: f, person }) },
+      h('span', {}, f.kind === 'citat' ? `»${f.text}«` : f.text),
+      f.date && h('span', { class: 'sub' }, `${dateText(f.date)}${f.yearly ? ', hvert år' : ''}`)),
+    f.noteId && notes.has(f.noteId) && h('a', { class: 'source', href: `#/note/${f.noteId}` },
+      `Noten fra ${dateText(notes.get(f.noteId).date)}`));
+  const titles = { fakta: 'Fakta', citat: 'Citater', begivenhed: 'Begivenheder' };
+  const facts = Object.entries(titles).map(([kind, title]) => {
+    const list = person.facts.filter(f => f.kind === kind);
+    return list.length > 0 && h('section', { class: 'timeline' }, h('h2', {}, title), h('ul', {}, list.map(factRow)));
+  });
+  const addFact = h('button', {
+    type: 'button', class: 'plain', disabled: !person.name,
+    onclick: () => { commitName(); openFact({ person, kind: 'fakta' }); },
+  }, icon('plus'), 'Gem fakta, citat eller begivenhed');
 
   const timeline = h('section', { class: 'timeline' });
   function showTimeline() {
@@ -559,7 +839,7 @@ function personView(person) {
       }, icon('trash'))),
       h('div', { class: 'scroll card' },
         h('div', { class: `hero ink${person.ink}` }, badge, name, error),
-        fieldsEl, addField, timeline, about)),
+        fieldsEl, h('div', { class: 'chips' }, unused, addField), facts, addFact, timeline, about)),
     ready: () => {
       for (const a of fieldsEl.querySelectorAll('textarea')) autoGrow(a);
       if (!person.name) name.focus();
@@ -584,7 +864,14 @@ document.addEventListener('visibilitychange', () => {
 });
 addEventListener('pagehide', () => store.flush());
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
+if ('serviceWorker' in navigator) {
+  const hadVersion = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadVersion) return;
+    toast('Der er en ny version.', { label: 'Opdatér', run: async () => { await store.flush(); location.reload(); } });
+  });
+  navigator.serviceWorker.register('sw.js').catch(console.error);
+}
 
 try {
   await store.load(saveFailed);

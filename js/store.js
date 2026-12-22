@@ -58,7 +58,11 @@ export async function load(errorHandler) {
   for (const store of ['notes', 'people']) {
     for (const row of await run(store, 'readonly', s => s.getAll())) maps[store].set(row.id, row);
   }
+  // Personer fra før trin 2 har ingen liste med fakta.
+  const upgrade = row => { row.facts ??= []; return row; };
+  people.forEach(upgrade);
   for (const { store, row } of Object.values(readJournal())) {
+    if (store === 'people') upgrade(row);
     const saved = maps[store]?.get(row.id);
     if (maps[store] && (!saved || row.updatedAt > saved.updatedAt)) {
       maps[store].set(row.id, row);
@@ -93,6 +97,18 @@ async function commit(id) {
   } catch (err) {
     onError(err);
   }
+}
+
+/** Gem mange rækker på én gang (gendannelse). Enten gemmes alt, eller også gemmes intet. */
+export async function saveAll(rows) {
+  await flush();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(['notes', 'people'], 'readwrite');
+    for (const store of ['notes', 'people']) for (const row of rows[store]) tx.objectStore(store).put(row);
+    tx.oncomplete = resolve;
+    tx.onerror = tx.onabort = () => reject(tx.error);
+  });
+  for (const store of ['notes', 'people']) for (const row of rows[store]) maps[store].set(row.id, row);
 }
 
 export const flush = () => Promise.all([...pending.keys()].map(commit));
