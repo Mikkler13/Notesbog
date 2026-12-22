@@ -2,6 +2,7 @@ import * as store from './store.js';
 import {
   countdown, dateText, findDate, localISO, longDay, monthTitle, relativeDay, soon, upcoming,
 } from './dates.js';
+import { addToField, categories, missing, prune, renameLabel, sameLabel } from './categories.js';
 import { exportFiles, merge, readBackup, zip } from './backup.js';
 import { KINDS, openFactSheet } from './factsheet.js';
 import { hits, searchNotes, searchPeople, snippet, terms } from './search.js';
@@ -80,6 +81,14 @@ function openFact(opts) {
     ...opts,
     people: sortedPeople,
     addPerson,
+    fieldNames: [...DEFAULT_FIELDS, ...categories(people.values()).filter(l => !DEFAULT_FIELDS.some(d => sameLabel(d, l)))],
+    onSaveField: (person, label, value) => {
+      addToField(person, label, value, newId());
+      store.save('people', person);
+      refresh();
+      toast(`Gemt under ${label} på ${person.name}.`, shown === `/person/${person.id}` ? null
+        : { label: 'Se kort', run: () => go(`/person/${person.id}`) });
+    },
     onSave: (person, fact, oldPerson) => {
       if (opts.fact && oldPerson && oldPerson !== person) {
         oldPerson.facts = oldPerson.facts.filter(f => f.id !== fact.id);
@@ -771,21 +780,34 @@ function personView(person) {
       }
       return row;
     }
-    const label = h('input', { class: 'label', 'aria-label': 'Feltets navn', placeholder: 'Fx Yndlingsis' });
+    const label = h('input', { class: 'label', 'aria-label': 'Kategoriens navn', placeholder: 'Fx Yndlingssodavand', enterkeyhint: 'next' });
     label.value = f.label;
+    let oldLabel = f.label;
+    label.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); value.focus(); } });
+    label.addEventListener('change', () => {
+      const from = oldLabel.trim();
+      const to = f.label.trim();
+      oldLabel = f.label;
+      const others = [...people.values()].filter(p => p !== person && from && to && from !== to &&
+        p.fields.some(x => x.custom && sameLabel(x.label, from)));
+      if (!others.length) return;
+      toast(`Omdøb også hos ${count(others.length, 'anden', 'andre')}?`, {
+        label: 'Omdøb', run: () => renameLabel(others, from, to).forEach(p => store.save('people', p)),
+      });
+    });
     label.addEventListener('input', () => {
       f.label = label.value;
       value.setAttribute('aria-label', f.label || 'Indhold');
       touch();
     });
-    const row = h('div', { class: 'field' }, label, value, h('button', {
-      type: 'button', class: 'remove', 'aria-label': 'Fjern felt',
+    const row = h('div', { class: 'field own' }, label, value, h('button', {
+      type: 'button', class: 'remove', 'aria-label': 'Fjern kategorien fra personen',
       onclick: () => {
         const at = person.fields.indexOf(f);
         person.fields.splice(at, 1);
         touch();
         row.remove();
-        toast('Feltet er fjernet.', {
+        toast('Kategorien er fjernet her.', {
           label: 'Fortryd',
           run: () => { person.fields.splice(at, 0, f); touch(); if (row.isConnected || shown === `/person/${person.id}`) render(); },
         });
@@ -805,6 +827,25 @@ function personView(person) {
       e.currentTarget.remove();
     },
   }, icon('plus'), f.label));
+  // Kategorier, du har lavet på andre, ligger klar her med ét tryk.
+  const reuse = missing(person, people.values()).filter(l => !DEFAULT_FIELDS.some(d => sameLabel(d, l)));
+  const reuseChip = label => h('button', {
+    type: 'button', class: 'chip loose',
+    onclick: e => {
+      const f = { id: newId(), label, value: '', custom: true };
+      person.fields.push(f);
+      touch();
+      const row = fieldRow(f);
+      fieldsEl.append(row);
+      row.querySelector('textarea').focus();
+      e.currentTarget.remove();
+    },
+  }, icon('plus'), label);
+  const SHOWN = 6;
+  const more = reuse.length > SHOWN && h('button', {
+    type: 'button', class: 'chip loose',
+    onclick: () => more.replaceWith(...reuse.slice(SHOWN).map(reuseChip)),
+  }, `Vis ${reuse.length - SHOWN} mere`);
   const addField = h('button', {
     type: 'button', class: 'chip loose',
     onclick: () => {
@@ -815,7 +856,7 @@ function personView(person) {
       fieldsEl.append(row);
       row.querySelector('input').focus();
     },
-  }, icon('plus'), 'Eget felt');
+  }, icon('plus'), 'Ny kategori');
 
   const about = h('button', {
     type: 'button', class: 'plain', disabled: !person.name,
@@ -862,6 +903,7 @@ function personView(person) {
       for (let i = 2; findByName(fallback); i++) fallback = `Uden navn ${i}`;
       setName(fallback);
     }
+    if (people.has(person.id) && prune(person, people.values())) store.save('people', person);
   };
 
   return {
@@ -877,7 +919,7 @@ function personView(person) {
       }, icon('trash'))),
       h('div', { class: 'scroll card' },
         h('div', { class: `hero ink${person.ink}` }, badge, name, error),
-        fieldsEl, h('div', { class: 'chips' }, unused, addField), facts, addFact, timeline, about)),
+        fieldsEl, h('div', { class: 'chips' }, unused, reuse.slice(0, SHOWN).map(reuseChip), more, addField), facts, addFact, timeline, about)),
     ready: () => {
       for (const a of fieldsEl.querySelectorAll('textarea')) autoGrow(a);
       if (!person.name) name.focus();

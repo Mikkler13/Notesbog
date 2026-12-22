@@ -13,7 +13,7 @@ const guessKind = text =>
 /**
  * options: { fact?, person?, text?, note?, kind?, people, addPerson, onSave(person, fact, oldPerson), onDelete? }
  */
-export function openFactSheet({ fact, person = null, text = '', note, kind, people, addPerson, onSave, onDelete }) {
+export function openFactSheet({ fact, person = null, text = '', note, kind, people, addPerson, onSave, onDelete, fieldNames = [], onSaveField }) {
   // Navne gemmes uden @, så et punkt på kortet læses som almindelig tekst.
   for (const m of findMentions(text, people()).reverse()) text = text.slice(0, m.start) + text.slice(m.start + 1);
   const base = note?.date ?? localISO();
@@ -54,8 +54,27 @@ export function openFactSheet({ fact, person = null, text = '', note, kind, peop
 
   const kinds = h('div', { class: 'segments', role: 'radiogroup', 'aria-label': 'Type' },
     Object.entries(KINDS).map(([id, label]) => h('label', {},
-      h('input', { type: 'radio', name: 'kind', value: id, checked: id === kind, onchange: () => { kind = id; } }),
+      h('input', { type: 'radio', name: 'kind', value: id, checked: id === kind, onchange: () => { kind = id; showCategory(); } }),
       h('span', {}, label))));
+
+  // En fakta kan i stedet lægges i en af kategorierne på personkortet.
+  const NEW = '\n';
+  const under = h('select', { id: 'fact-under' },
+    h('option', { value: '' }, 'Fakta uden kategori'),
+    fieldNames.map(l => h('option', { value: l }, l)),
+    h('option', { value: NEW }, 'Ny kategori …'));
+  const newLabel = h('input', { placeholder: 'Fx Yndlingssodavand', 'aria-label': 'Ny kategori', autocomplete: 'off' });
+  const underRow = h('div', { class: 'stack' },
+    h('label', { class: 'sub', for: 'fact-under' }, 'Gem under'), under, newLabel);
+  function showCategory() {
+    underRow.hidden = !!fact || kind !== 'fakta';
+    newLabel.hidden = under.value !== NEW;
+    dateBox.hidden = !underRow.hidden && under.value !== '';
+  }
+  under.addEventListener('change', () => { showCategory(); if (!newLabel.hidden) newLabel.focus(); });
+  const dateBox = h('div', {},
+    h('label', { class: 'stack', for: 'fact-when' }, h('span', { class: 'sub' }, 'Dato, hvis der er en'), when),
+    whenNote, yearlyRow);
 
   // Person: foreslå dem fra noten først.
   const picker = h('div', { class: 'picker' });
@@ -98,8 +117,15 @@ export function openFactSheet({ fact, person = null, text = '', note, kind, peop
     }
     error.textContent = !value ? 'Skriv, hvad du vil huske.'
       : !person ? 'Vælg eller opret en person.'
-        : when.value.trim() && !d ? 'Datoen kan ikke læses. Skriv fx 14. marts, eller lad feltet være tomt.' : '';
+        : !dateBox.hidden && when.value.trim() && !d ? 'Datoen kan ikke læses. Skriv fx 14. marts, eller lad feltet være tomt.' : '';
+    const label = underRow.hidden ? '' : under.value === NEW ? newLabel.value.trim() : under.value;
+    if (!error.textContent && !underRow.hidden && under.value === NEW && !label) error.textContent = 'Giv kategorien et navn.';
     if (error.textContent) return;
+    if (label) {
+      dialog.close();
+      onSaveField(person, label, value);
+      return;
+    }
     const next = { ...(fact ?? { id: newId(), createdAt: Date.now() }), kind, text: value };
     delete next.date;
     delete next.yearly;
@@ -117,14 +143,14 @@ export function openFactSheet({ fact, person = null, text = '', note, kind, peop
       error,
       picker, kinds,
       h('label', { class: 'stack', for: 'fact-text' }, h('span', { class: 'sub' }, 'Hvad vil du huske?'), body),
-      h('label', { class: 'stack', for: 'fact-when' }, h('span', { class: 'sub' }, 'Dato, hvis der er en'), when),
-      whenNote, yearlyRow,
+      underRow, dateBox,
       onDelete && h('button', {
         type: 'button', class: 'plain danger', onclick: () => { dialog.close(); onDelete(); },
       }, icon('trash'), 'Slet')));
   dialog.addEventListener('close', () => dialog.remove());
   showPicker();
   showWhen();
+  showCategory();
   document.body.append(dialog);
   dialog.showModal();
   if (!body.value) body.focus();

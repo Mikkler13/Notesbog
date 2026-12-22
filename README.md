@@ -39,6 +39,7 @@ npm run stamp   # sæt ny version i sw.js, før du pusher ændringer
 |---|---|
 | `js/app.js` | Skærme og navigation |
 | `js/mentions.js` | Finder og foreslår `@navne` i tekst |
+| `js/categories.js` | Dine egne kategorier på personkort |
 | `js/factsheet.js` | Arket til fakta, citater og begivenheder |
 | `js/dates.js` | Læser danske datoer og finder de kommende |
 | `js/search.js` | Søgning |
