@@ -151,6 +151,7 @@ export async function readBackup(file) {
     savedAt: str(raw.savedAt, 40),
     notes: arr(raw.notes).filter(n => goodId(n?.id) && isDate(n.date) && str(n.text).trim()).map(n => ({
       id: n.id, date: n.date, text: str(n.text), createdAt: num(n.createdAt), updatedAt: num(n.updatedAt),
+      ...(n.manual === true && { manual: true }),
     })),
     people: arr(raw.people).filter(p => goodId(p?.id) && cleanName(str(p.name))).map(p => ({
       id: p.id, name: cleanName(p.name), ink: Number.isInteger(p.ink) ? Math.abs(p.ink) % 8 : 0,

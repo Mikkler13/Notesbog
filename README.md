@@ -8,6 +8,10 @@ Dagbog og opslagsværk over de mennesker, du kender. Skriv en note, sæt `@` for
 2. Tryk på **Del** og derefter **Føj til hjemmeskærm**.
 3. Åbn Notesbog fra hjemmeskærmen, og skriv dine noter dér. Noter skrevet i Safari følger ikke med over i appen.
 
+## Diktér en note
+
+Tryk på **Ny note** og derefter på mikrofonen på iPhones tastatur. Når du trykker **Færdig**, kobles de navne, appen kender. Sig "ny person Sofie Lund" for at oprette en person undervejs.
+
 ## Dine data
 
 Noter og personer gemmes kun på din egen enhed og sendes ikke nogen steder hen. Koden i dette repo er offentlig, men dine noter kommer aldrig med.
@@ -39,6 +43,7 @@ npm run stamp   # sæt ny version i sw.js, før du pusher ændringer
 | `js/dates.js` | Læser danske datoer og finder de kommende |
 | `js/search.js` | Søgning |
 | `js/backup.js` | Kopi, gendannelse og Markdown |
+| `js/speech.js` | Kobler navne i dikteret tekst |
 | `js/store.js` | Lagring på enheden |
 | `js/ui.js` | Fælles byggeklodser |
 | `sw.js` | Gør appen brugbar offline. Nye filer skal tilføjes i `FILES` |

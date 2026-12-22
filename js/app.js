@@ -5,6 +5,7 @@ import {
 import { exportFiles, merge, readBackup, zip } from './backup.js';
 import { KINDS, openFactSheet } from './factsheet.js';
 import { hits, searchNotes, searchPeople, snippet, terms } from './search.js';
+import { findStrangers, linkSpoken } from './speech.js';
 import { avatar, h, icon, newId, toast } from './ui.js';
 import {
   cleanName, findMentions, findUnlinked, renameInText, sameName, suggest,
@@ -296,7 +297,7 @@ function noteView(note, { edit }) {
   const read = h('div', { class: 'text read' });
   const area = h('textarea', {
     class: 'text', 'aria-label': 'Notens tekst', rows: 1, autocapitalize: 'sentences',
-    placeholder: 'Hvem mødte du, og hvad sagde de?', hidden: true,
+    placeholder: 'Skriv, eller tryk på mikrofonen på tastaturet og tal. Kendte navne kobles af sig selv, når du er færdig.', hidden: true,
   });
   area.value = text;
   const heading = h('h1', {}, longDay(note.date));
@@ -327,8 +328,9 @@ function noteView(note, { edit }) {
     const linked = [...new Set(findMentions(text, people.values()).map(m => m.person))];
     // Under skrivning vises forslagene lige over tastaturet i stedet.
     const loose = area.hidden ? findUnlinked(text, people.values()) : [];
+    const strangers = area.hidden ? findStrangers(text, [...people.values()]) : [];
     const canSave = area.hidden && !!text.trim();
-    const key = JSON.stringify([linked.map(p => p.id), loose.map(l => l.person.id), canSave]);
+    const key = JSON.stringify([linked.map(p => p.id), loose.map(l => l.person.id), strangers.map(x => x.name), canSave]);
     if (key === chipKey) return;
     chipKey = key;
     chips.replaceChildren(
@@ -336,6 +338,9 @@ function noteView(note, { edit }) {
       ...loose.map(({ person: p }) => h('button', {
         type: 'button', class: 'chip loose', onmousedown: e => e.preventDefault(), onclick: () => link(p),
       }, icon('plus'), `Knyt til ${p.name}`)),
+      ...strangers.map(x => h('button', {
+        type: 'button', class: 'chip loose', onclick: () => createStranger(x.name),
+      }, icon('plus'), `Opret ${x.name}`)),
       ...(canSave ? [h('button', {
         type: 'button', class: 'chip loose', onclick: () => openFact({ person: linked.length === 1 ? linked[0] : null, note }),
       }, icon('plus'), 'Gem fakta eller citat')] : []));
@@ -343,6 +348,34 @@ function noteView(note, { edit }) {
   function link(p) {
     const hit = findUnlinked(text, people.values()).find(l => l.person.id === p.id);
     if (hit) replace(hit.start, hit.end, `@${p.name}`);
+  }
+
+  function createStranger(name) {
+    const hit = findStrangers(text, [...people.values()]).find(x => x.name === name);
+    if (hit) replace(hit.start, hit.end, `@${addPerson(name).name}`);
+  }
+  /**
+   * Kobl navne fra diktering. Det sker først, når man er færdig, for iOS afbryder
+   * dikteringen, hvis teksten ændres undervejs.
+   */
+  function linkNames() {
+    if (note.manual || !text.trim() || drafts[note.id]) return;
+    const before = text;
+    const result = linkSpoken(text, () => [...people.values()], addPerson);
+    if (result.text === before) return;
+    area.value = result.text;
+    persist();
+    toast(`Koblet til ${new Intl.ListFormat('da').format(result.linked.map(p => p.name))}.`, {
+      label: 'Fortryd',
+      run: () => {
+        if (note.text !== result.text) { toast('Noten er ændret siden, så koblingen kan ikke fortrydes.'); return; }
+        note.text = before;
+        note.manual = true; // noten kobles ikke af sig selv igen
+        store.save('notes', note);
+        for (const p of result.created) store.remove('people', p.id);
+        refresh();
+      },
+    });
   }
 
   /** Udskift et stykke tekst, og behold markøren samme sted i forhold til resten. */
@@ -434,6 +467,7 @@ function noteView(note, { edit }) {
     replace(at, area.selectionEnd, lead, at + lead.length);
   }
 
+  let closed = false;
   function startEdit(offset) {
     area.hidden = false;
     read.hidden = true;
@@ -446,6 +480,8 @@ function noteView(note, { edit }) {
     showHelper();
   }
   function stopEdit() {
+    if (closed || area.hidden) return;
+    linkNames();
     showRead();
     read.hidden = false;
     area.hidden = true;
@@ -485,6 +521,8 @@ function noteView(note, { edit }) {
   leave = () => {
     clearTimeout(selectionTimer);
     document.removeEventListener('selectionchange', onSelection);
+    if (!area.hidden && notes.has(note.id)) linkNames();
+    closed = true;
     if (!drafts[note.id] && notes.has(note.id) && !note.text.trim()) store.remove('notes', note.id);
   };
 

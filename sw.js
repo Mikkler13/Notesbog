@@ -1,11 +1,11 @@
 // Gør appen brugbar offline. Hver version hentes og gemmes samlet, så filer fra to versioner
 // aldrig blandes. VERSION sættes af "npm run stamp"; en test fejler, hvis den er glemt.
-const VERSION = 'ae20f283da';
+const VERSION = '62d940d188';
 const CACHE = `notesbog-${VERSION}`;
 const FILES = [
   './', 'app.css', 'manifest.webmanifest',
   'js/app.js', 'js/backup.js', 'js/dates.js', 'js/factsheet.js', 'js/mentions.js',
-  'js/search.js', 'js/store.js', 'js/ui.js',
+  'js/search.js', 'js/speech.js', 'js/store.js', 'js/ui.js',
   'icons/icon-192.png', 'icons/apple-touch-icon.png',
 ];
 
