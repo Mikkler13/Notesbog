@@ -69,6 +69,10 @@ test('kopi kan gemmes, læses og gendannes uændret', async () => {
   assert.deepEqual(merge(copy, [note], [person()]), { notes: [], people: [] });
   assert.equal(merge(copy, [], []).notes.length, 1);
 });
+test('flere punkter bliver til en liste i Markdown', () => {
+  const p = person({ fields: [{ id: 'a', label: 'Sodavand', value: 'Cola\nFanta', custom: true }] });
+  assert.match(exportFiles([], [p]).at(-1)[1], /"Sodavand": \["Cola","Fanta"\]/);
+});
 test('andre filer afvises', async () => {
   for (const t of ['hej', '{}', 'PK....']) await assert.rejects(readBackup(new Blob([t])));
 });

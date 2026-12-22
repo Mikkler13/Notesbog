@@ -2,6 +2,10 @@
 // en kategori findes, så længe mindst én person har den.
 
 const fold = s => s.normalize('NFC').trim().toLocaleLowerCase('da');
+/** Et felt kan have flere punkter. De gemmes som én linje hver. */
+export const entries = value => value.split('\n').map(v => v.trim()).filter(Boolean);
+export const inline = value => entries(value).join(', ');
+
 export const sameLabel = (a, b) => fold(a) === fold(b);
 const hasLabel = (person, label) => person.fields.some(f => sameLabel(f.label, label));
 
@@ -28,7 +32,7 @@ export function addToField(person, label, value, id) {
   const field = person.fields.find(f => sameLabel(f.label, label));
   if (!field) person.fields.push({ id, label: label.trim(), value, custom: true });
   else if (!field.value.trim()) field.value = value;
-  else if (!fold(field.value).split(/,\s*|\n/).includes(fold(value))) field.value = `${field.value.trim()}, ${value}`;
+  else if (!fold(field.value).split(/,\s*|\s*\n\s*/).includes(fold(value))) field.value = `${field.value.trim()}\n${value}`;
 }
 
 /** Tomme rækker, der ikke gør nytte: uden navn, eller en kategori som andre stadig holder i live. */

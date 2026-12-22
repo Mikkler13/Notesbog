@@ -1,3 +1,5 @@
+import { inline } from './categories.js';
+
 const fold = s => s.normalize('NFC').toLocaleLowerCase('da').replace(/[éè]/g, 'e');
 
 export const terms = q => fold(q).split(/\s+/).map(t => t.replace(/^@/, '')).filter(Boolean);
@@ -8,7 +10,7 @@ export function searchPeople(people, ts) {
   if (!ts.length) return [];
   return [...people].flatMap(person => {
     const lines = [
-      ...person.fields.filter(f => f.value.trim()).map(f => `${f.label}: ${f.value}`),
+      ...person.fields.filter(f => f.value.trim()).map(f => `${f.label}: ${inline(f.value)}`),
       ...person.facts.map(f => f.text),
     ];
     if (!hasAll([person.name, ...lines].join('\n'), ts)) return [];

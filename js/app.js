@@ -2,7 +2,9 @@ import * as store from './store.js';
 import {
   countdown, dateText, findDate, localISO, longDay, monthTitle, relativeDay, soon, upcoming,
 } from './dates.js';
-import { addToField, categories, missing, prune, renameLabel, sameLabel } from './categories.js';
+import {
+  addToField, categories, entries, inline, missing, prune, renameLabel, sameLabel,
+} from './categories.js';
 import { exportFiles, merge, readBackup, zip } from './backup.js';
 import { KINDS, openFactSheet } from './factsheet.js';
 import { hits, searchNotes, searchPeople, snippet, terms } from './search.js';
@@ -570,7 +572,7 @@ function peopleList() {
   const list = sortedPeople();
   const about = p => {
     const f = p.fields.find(x => x.value.trim());
-    return f ? (f.label === 'Relation' ? f.value : `${f.label}: ${f.value}`) : p.facts[0]?.text;
+    return f ? (f.label === 'Relation' ? inline(f.value) : `${f.label}: ${inline(f.value)}`) : p.facts[0]?.text;
   };
   return {
     el: h('main', { class: 'view' },
@@ -764,17 +766,75 @@ function personView(person) {
   name.addEventListener('keydown', e => { if (e.key === 'Enter') name.blur(); });
 
   const fieldsEl = h('div', { class: 'fields' });
+  /** Punkterne i et felt. Retur eller + giver et nyt punkt, og tomme punkter forsvinder igen. */
+  function entryList(f, placeholder, single) {
+    const list = h('div', { class: 'entries' });
+    const areas = () => [...list.querySelectorAll('textarea')];
+    const more = !single && h('button', {
+      type: 'button', class: 'more', onmousedown: e => e.preventDefault(),
+      onclick: () => (areas().find(a => !a.value.trim()) ?? add('')).focus(),
+    }, icon('plus'));
+    const rename = () => {
+      const name = f.label || 'Indhold';
+      areas().forEach(a => a.setAttribute('aria-label', name));
+      if (more) more.setAttribute('aria-label', `Tilføj endnu et punkt under ${name}`);
+    };
+    const sync = () => {
+      f.value = areas().map(a => a.value).filter(v => v.trim()).join('\n');
+      if (more) more.hidden = !f.value;
+      touch();
+    };
+    function add(value, after) {
+      const area = h('textarea', { rows: 1, placeholder, enterkeyhint: single ? 'done' : 'enter' });
+      area.value = value;
+      const entry = h('div', { class: 'entry' }, area);
+      const drop = () => { entry.remove(); sync(); };
+      area.addEventListener('input', () => {
+        const [first, ...rest] = area.value.split('\n');
+        if (rest.length) {
+          area.value = first;
+          if (single) area.blur();
+          else if (first.trim() || rest.some(r => r.trim())) {
+            let last = area;
+            for (const r of rest) last = add(r, last.parentElement);
+            last.focus();
+          }
+        }
+        sync();
+        autoGrow(area);
+      });
+      area.addEventListener('keydown', e => {
+        const before = entry.previousElementSibling?.querySelector('textarea');
+        if (e.key !== 'Backspace' || area.value || !before) return;
+        e.preventDefault();
+        before.focus();
+        drop();
+      });
+      // Vent lidt, så et tryk på noget længere nede ikke rammer ved siden af.
+      area.addEventListener('blur', () => setTimeout(() => {
+        if (entry.isConnected && !area.value.trim() && areas().length > 1 && document.activeElement !== area) drop();
+      }, 200));
+      if (after) after.after(entry); else list.append(entry);
+      if (list.isConnected) autoGrow(area);
+      rename();
+      return area;
+    }
+    const start = single ? [f.value.replace(/\n/g, ' ')] : entries(f.value);
+    (start.length ? start : ['']).forEach(v => add(v));
+    if (more) more.hidden = !f.value.trim();
+    return { list, more, rename, focus: () => areas()[0].focus() };
+  }
+
   function fieldRow(f) {
     const isBirthday = f.label === 'Fødselsdag' && !f.custom;
-    const value = h('textarea', { rows: 1, 'aria-label': f.label || 'Indhold', placeholder: isBirthday ? 'Fx 22. august 1990' : 'Tilføj' });
-    value.value = f.value;
-    value.addEventListener('input', () => { f.value = value.value; touch(); autoGrow(value); });
+    const value = entryList(f, isBirthday ? 'Fx 22. august 1990' : 'Tilføj', isBirthday);
     if (DEFAULT_FIELDS.includes(f.label) && !f.custom) {
-      const row = h('label', { class: 'field' }, h('span', { class: 'label' }, f.label), value);
+      const row = h('div', { class: 'field' },
+        h('span', { class: 'label', onclick: value.focus }, f.label), value.list, value.more);
       if (isBirthday) {
         const help = h('p', { class: 'sub help' }, 'Skriv dag og måned, fx 22. august. Så kommer den med under Kommende.');
         const check = () => { help.hidden = !f.value.trim() || findDate(f.value, { whole: true })?.date.length === 10; };
-        value.addEventListener('change', check);
+        value.list.addEventListener('change', check);
         check();
         row.append(help);
       }
@@ -797,10 +857,10 @@ function personView(person) {
     });
     label.addEventListener('input', () => {
       f.label = label.value;
-      value.setAttribute('aria-label', f.label || 'Indhold');
+      value.rename();
       touch();
     });
-    const row = h('div', { class: 'field own' }, label, value, h('button', {
+    const row = h('div', { class: 'field own' }, label, value.list, value.more, h('button', {
       type: 'button', class: 'remove', 'aria-label': 'Fjern kategorien fra personen',
       onclick: () => {
         const at = person.fields.indexOf(f);

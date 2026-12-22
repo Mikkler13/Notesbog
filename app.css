@@ -122,10 +122,17 @@ textarea:focus, .name:focus, .field :focus { outline: none }
 .field { display: grid; grid-template-columns: minmax(0, 8.2em) minmax(0, 1fr) auto; column-gap: 12px; align-items: start; border-bottom: 1px solid var(--line); min-height: 48px }
 .field .label { color: var(--soft); padding: 12px 0; font-size: max(16px, .94em); line-height: 1.5 }
 .field textarea { width: 100%; padding: 12px 0; resize: none; overflow: hidden; line-height: 1.45; font-size: max(16px, 1em) }
-.own { grid-template-columns: minmax(0, 1fr) auto }
+.entry { display: flex }
+.entry:not(:only-child)::before { content: "•"; color: var(--soft); padding: 12px 9px 0 0; line-height: 1.45 }
+.field .entry + .entry textarea, .field .entry + .entry::before { padding-top: 0 }
+.more { width: 44px; height: 48px; display: grid; place-items: center; color: var(--blue); font-size: .85em }
+.own { grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 0 }
+.own .entry:not(:only-child)::before { padding-top: 2px }
+.own .entries { grid-row: 2 }
+.own .more { grid-row: 1 / 3; grid-column: 2; align-self: center }
 .own .label { padding: 9px 0 0; text-overflow: ellipsis }
-.own textarea { grid-row: 2; padding: 2px 0 11px }
-.own .remove { grid-row: 1 / 3; grid-column: 2; align-self: center }
+.own textarea { padding: 2px 0 11px }
+.own .remove { grid-row: 1 / 3; grid-column: 3; align-self: center }
 .field:focus-within { border-color: var(--blue) }
 .remove { width: 44px; height: 48px; display: grid; place-items: center; color: var(--soft); font-size: .85em }
 .plain { display: flex; align-items: center; gap: 8px; min-height: 48px; color: var(--blue); font-weight: 550; text-align: left }

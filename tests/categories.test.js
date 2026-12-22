@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addToField, categories, missing, prune, renameLabel } from '../js/categories.js';
+import { addToField, categories, inline, missing, prune, renameLabel } from '../js/categories.js';
 
 const p = (id, ...fields) => ({ id, fields: fields.map(([label, value, custom = true], i) => ({ id: `${id}${i}`, label, value, custom })) });
 
@@ -15,7 +15,8 @@ test('der lægges til uden at overskrive eller gentage', () => {
   addToField(a, 'sodavand', 'Fanta', 'x');
   addToField(a, 'Sodavand', 'cola', 'x');
   addToField(a, 'Film', 'Gys', 'x');
-  assert.deepEqual(a.fields.map(f => f.value), ['Cola, Fanta', 'Gys']);
+  assert.deepEqual(a.fields.map(f => f.value), ['Cola\nFanta', 'Gys']);
+  assert.equal(inline(' Cola\n\nFanta '), 'Cola, Fanta');
 });
 test('tomme rækker ryddes, men en ny kategori overlever', () => {
   const a = p('a', ['Sodavand', ''], ['Ny', ''], ['', ''], ['Partner', '', false]);

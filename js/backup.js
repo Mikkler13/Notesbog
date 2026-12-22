@@ -1,6 +1,7 @@
 // En kopi er en zip-fil med to udgaver af det samme:
 // notesbog.json bruges til at gendanne, og Markdown-filerne kan læses i fx Obsidian.
 import { cleanName, findMentions, renameInText, sameName } from './mentions.js';
+import { entries } from './categories.js';
 import { dateText } from './dates.js';
 
 const enc = new TextEncoder();
@@ -94,6 +95,9 @@ function fileNames(people) {
   }));
 }
 
+/** Ét punkt skrives som tekst, flere som en liste. */
+const yaml = list => JSON.stringify(list.length === 1 ? list[0] : list);
+
 export function exportFiles(notes, people, now = new Date()) {
   const names = fileNames(people);
   const link = p => (names.get(p.id) === p.name ? `[[${p.name}]]` : `[[${names.get(p.id)}|${p.name}]]`);
@@ -113,7 +117,7 @@ export function exportFiles(notes, people, now = new Date()) {
   for (const [date, texts] of [...days].sort()) files.push([`Dagbog/${date}.md`, `${texts.join('\n\n---\n\n')}\n`]);
 
   for (const p of people) {
-    const top = p.fields.filter(f => f.value.trim()).map(f => `${JSON.stringify(f.label || 'Andet')}: ${JSON.stringify(f.value)}`);
+    const top = p.fields.filter(f => f.value.trim()).map(f => `${JSON.stringify(f.label || 'Andet')}: ${yaml(entries(f.value))}`);
     const section = (kind, title) => {
       const list = p.facts.filter(f => f.kind === kind);
       if (!list.length) return '';
