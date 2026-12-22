@@ -1,0 +1,136 @@
+/* Roligt som Apple Noter. Den ene stærke idé: hver person har sin egen blækfarve,
+   som følger navnet i noterne, i listerne og øverst på personkortet. */
+:root {
+  color-scheme: light dark;
+  --paper: #fff; --field: #eff1f5; --ink: #1b2030; --soft: #5b6274; --line: #dfe2e9;
+  --blue: #2952cc; --on-blue: #fff; --danger: #b3261e;
+  --i0: #2952cc; --i1: #a63c06; --i2: #1c6b45; --i3: #8a2a78;
+  --i4: #0b6478; --i5: #b02446; --i6: #5b45b8; --i7: #6e5a00;
+  --tint: 11%;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #14161c; --field: #22252e; --ink: #eceef4; --soft: #a2a9ba; --line: #2f333e;
+    --blue: #93aeff; --on-blue: #10131c; --danger: #ffb4ab;
+    --i0: #93aeff; --i1: #ffab7d; --i2: #7fd6a6; --i3: #eda0dd;
+    --i4: #7dd0e3; --i5: #ff9db0; --i6: #bfb0ff; --i7: #e0c95c;
+    --tint: 20%;
+  }
+}
+.ink0 { --p: var(--i0) } .ink1 { --p: var(--i1) } .ink2 { --p: var(--i2) } .ink3 { --p: var(--i3) }
+.ink4 { --p: var(--i4) } .ink5 { --p: var(--i5) } .ink6 { --p: var(--i6) } .ink7 { --p: var(--i7) }
+
+* { box-sizing: border-box; min-width: 0 }
+[hidden] { display: none !important }
+html { -webkit-text-size-adjust: 100%; font: -apple-system-body }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--paper) }
+body {
+  margin: 0; color: var(--ink);
+  font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; line-height: 1.45;
+}
+h1, h2, p, ul { margin: 0; padding: 0 }
+ul { list-style: none }
+a { color: inherit; text-decoration: none }
+button, input, textarea { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0; border-radius: 0 }
+button { cursor: pointer; touch-action: manipulation }
+svg { width: 1.4em; height: 1.4em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 6px }
+textarea:focus, .name:focus, .field :focus { outline: none }
+
+#app { position: fixed; inset: 0; display: flex; flex-direction: column }
+.view { flex: 1; min-height: 0; display: flex; flex-direction: column; width: 100%; max-width: 720px; margin: 0 auto }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; padding: 0 20px 28px }
+.view > .scroll:first-child { padding-top: calc(env(safe-area-inset-top) + 20px) }
+.title { font-size: 2em; line-height: 1.15; letter-spacing: -.02em; margin-bottom: 14px }
+.sub { color: var(--soft); font-size: .88em }
+
+/* Navne */
+.mention { color: var(--p); background: color-mix(in srgb, var(--p) var(--tint), transparent); border-radius: 4px }
+.avatar {
+  flex: none; display: grid; place-items: center; width: 2.35em; height: 2.35em; border-radius: 50%;
+  background: color-mix(in srgb, var(--p) calc(var(--tint) + 5%), transparent); color: var(--p);
+  font-weight: 650; font-size: .95em;
+}
+
+/* Lister */
+.day { margin-top: 22px }
+.day h2, .timeline h2 { font-size: 1.12em; line-height: 1.3 }
+.row { display: block; padding: 12px 0; border-bottom: 1px solid var(--line) }
+.row:active { background: var(--field) }
+.preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere }
+.person { display: flex; align-items: center; gap: 12px }
+.who { display: grid; flex: 1 }
+.who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.empty { margin-top: 18vh; max-width: 30ch }
+.empty .big { font-size: 1.5em; font-weight: 700; line-height: 1.2; letter-spacing: -.01em; margin-bottom: 8px }
+.empty p:last-child { color: var(--soft) }
+.hint { background: var(--field); padding: 14px 16px; border-radius: 12px; font-size: .92em; margin-bottom: 8px }
+
+/* Bjælker */
+.tabs {
+  display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--line);
+  padding: 6px 16px calc(env(safe-area-inset-bottom) + 6px);
+}
+.tabs a { display: grid; justify-items: center; gap: 1px; min-width: 78px; padding: 5px 8px; font-size: 13px; color: var(--soft) }
+.tabs a svg { width: 24px; height: 24px }
+.tabs [aria-current] { color: var(--blue); font-weight: 600 }
+.new {
+  margin-left: auto; display: flex; align-items: center; gap: 6px; min-height: 46px; padding: 0 18px 0 13px;
+  border-radius: 23px; background: var(--blue); color: var(--on-blue); font-weight: 600;
+}
+.bar { display: flex; justify-content: space-between; align-items: center; padding: calc(env(safe-area-inset-top) + 4px) 12px 4px }
+.bar button { display: flex; align-items: center; min-width: 44px; min-height: 44px; justify-content: center; color: var(--blue) }
+.bar .back { padding-right: 10px }
+.actions { display: flex; gap: 6px }
+.strong { font-weight: 650; padding: 0 8px !important }
+
+/* Note */
+.date { position: relative; display: inline-block; margin: 6px 0 12px }
+.date h1 { font-size: 1.6em; line-height: 1.2; letter-spacing: -.02em }
+.date input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer }
+.date input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100% }
+.date:focus-within h1 { color: var(--blue) }
+.text {
+  display: block; width: 100%; min-height: 45vh; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal;
+  font-size: max(16px, 1.06em); line-height: 1.55; resize: none; overflow: hidden; cursor: text;
+}
+.placeholder, ::placeholder { color: var(--soft); opacity: 1 }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 14px }
+.chip, .pick {
+  display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 16px 4px 6px; border-radius: 22px;
+  background: var(--field); max-width: 100%;
+}
+.chip .avatar, .pick .avatar { font-size: .8em }
+.loose { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--blue); padding-left: 12px }
+.helper {
+  display: flex; gap: 8px; overflow-x: auto; padding: 8px 12px calc(env(safe-area-inset-bottom) + 8px);
+  border-top: 1px solid var(--line); scrollbar-width: none;
+}
+.keyboard .helper { padding-bottom: 8px }
+.pick { flex: none }
+.pick > svg, .pick > .at { margin-left: 8px; color: var(--blue) }
+.at { font-weight: 700 }
+
+/* Personkort */
+.card { padding-top: 0 }
+.hero { margin: 0 -20px; padding: 18px 20px 20px; background: color-mix(in srgb, var(--p) var(--tint), var(--paper)) }
+.badge .avatar { font-size: 1.5em; background: var(--p); color: var(--paper) }
+.name { width: 100%; margin-top: 12px; font-size: 1.9em; font-weight: 700; line-height: 1.2; letter-spacing: -.02em; text-overflow: ellipsis }
+.error:not(:empty) { color: var(--danger); margin-top: 6px }
+.field { display: grid; grid-template-columns: minmax(0, 8.2em) minmax(0, 1fr) auto; column-gap: 12px; align-items: start; border-bottom: 1px solid var(--line); min-height: 48px }
+.field .label { color: var(--soft); padding: 12px 0; font-size: max(16px, .94em); line-height: 1.5 }
+.field textarea { width: 100%; padding: 12px 0; resize: none; overflow: hidden; line-height: 1.45; font-size: max(16px, 1em) }
+.field:focus-within { border-color: var(--blue) }
+.remove { width: 44px; height: 48px; display: grid; place-items: center; color: var(--soft); font-size: .85em }
+.plain { display: flex; align-items: center; gap: 8px; min-height: 48px; color: var(--blue); font-weight: 550; text-align: left }
+.plain:disabled { display: none }
+.timeline { margin-top: 26px }
+.timeline .row > * { display: block }
+.timeline > .sub { padding: 10px 0 }
+.said { white-space: pre-line; overflow-wrap: anywhere; margin-top: 2px }
+
+/* Beskeder */
+#toast { position: fixed; inset: auto 16px calc(env(safe-area-inset-bottom) + 84px); display: grid; justify-items: center; pointer-events: none }
+.toast { display: flex; align-items: center; gap: 14px; background: var(--ink); color: var(--paper); border-radius: 14px; padding: 4px 8px 4px 18px; min-height: 50px; pointer-events: auto }
+.toast button { min-height: 44px; padding: 0 12px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px }
+.alert { background: var(--danger); color: var(--paper); padding: calc(env(safe-area-inset-top) + 12px) 20px 12px }
