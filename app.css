@@ -125,6 +125,14 @@ textarea:focus, .name:focus, .field :focus { outline: none }
 .entry { display: flex }
 .entry:not(:only-child)::before { content: "•"; color: var(--soft); padding: 12px 9px 0 0; line-height: 1.45 }
 .field .entry + .entry textarea, .field .entry + .entry::before { padding-top: 0 }
+/* Fri plads efter navnet, så man altid kan trykke ved siden af det og rette. */
+.linked { flex: 1; padding: 6px 36px 6px 0; line-height: 1.45; overflow-wrap: anywhere; cursor: text }
+.own .linked, .entry + .entry .linked { padding-top: 0 }
+.person-link { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; color: var(--p); font-weight: 600; vertical-align: middle }
+.person-link .avatar { font-size: .68em }
+.entry:not(:only-child):has(.linked:not([hidden]))::before { padding-top: 12px }
+.entry + .entry:has(.linked:not([hidden]))::before, .own .entry:has(.linked:not([hidden]))::before { padding-top: 6px !important }
+.field .picks { grid-column: 1 / -1; grid-row: auto; padding: 2px 0 12px }
 .more { width: 44px; height: 48px; display: grid; place-items: center; color: var(--blue); font-size: .85em }
 .own { grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 0 }
 .own .entry:not(:only-child)::before { padding-top: 2px }
@@ -138,7 +146,7 @@ textarea:focus, .name:focus, .field :focus { outline: none }
 .plain { display: flex; align-items: center; gap: 8px; min-height: 48px; color: var(--blue); font-weight: 550; text-align: left }
 .plain:disabled { display: none }
 .timeline { margin-top: 26px }
-.timeline .row > * { display: block }
+.timeline .row:not(.person) > * { display: block }
 .timeline > .sub { padding: 10px 0 }
 .said { white-space: pre-line; overflow-wrap: anywhere; margin-top: 2px }
 

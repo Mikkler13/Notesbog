@@ -7,6 +7,7 @@ import {
 } from './categories.js';
 import { exportFiles, merge, readBackup, zip } from './backup.js';
 import { KINDS, openFactSheet } from './factsheet.js';
+import { connections, options, plain } from './relations.js';
 import { hits, searchNotes, searchPeople, snippet, terms } from './search.js';
 import { findStrangers, linkSpoken } from './speech.js';
 import { avatar, h, icon, newId, toast } from './ui.js';
@@ -85,7 +86,8 @@ function openFact(opts) {
     addPerson,
     fieldNames: [...DEFAULT_FIELDS, ...categories(people.values()).filter(l => !DEFAULT_FIELDS.some(d => sameLabel(d, l)))],
     onSaveField: (person, label, value) => {
-      addToField(person, label, value, newId());
+      const known = findByName(value);
+      addToField(person, label, known && known !== person ? `@${known.name}` : value, newId());
       store.save('people', person);
       refresh();
       toast(`Gemt under ${label} på ${person.name}.`, shown === `/person/${person.id}` ? null
@@ -231,6 +233,19 @@ const backBar = (parent, ...actions) => h('header', { class: 'bar' },
 
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
 const isInstalled = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+
+/** Navne som små links med ansigt, resten som tekst: "Ida (4 år)". */
+function personText(text) {
+  const out = document.createDocumentFragment();
+  let pos = 0;
+  for (const m of findMentions(text, people.values())) {
+    out.append(text.slice(pos, m.start), h('a', { class: `person-link ink${m.person.ink}`, href: `#/person/${m.person.id}` },
+      avatar(m.person), text.slice(m.start + 1, m.end)));
+    pos = m.end;
+  }
+  out.append(text.slice(pos));
+  return out;
+}
 
 let query = '';
 
@@ -579,7 +594,7 @@ function peopleList() {
       h('div', { class: 'scroll' },
         h('h1', { class: 'title' }, 'Personer'),
         list.length
-          ? searchable(h('ul', {}, list.map(p => personRow(p, about(p)))))
+          ? searchable(h('ul', {}, list.map(p => personRow(p, about(p) && plain(about(p), people.values())))))
           : h('div', { class: 'empty' },
             h('p', { class: 'big' }, 'Ingen personer endnu'),
             h('p', {}, 'De dukker op her, når du skriver @ og et navn i en note. Du kan også oprette dem selv.'))),
@@ -741,6 +756,15 @@ function personView(person) {
         const t = renameInText(n.text, person, next, people.values());
         if (t !== n.text) { n.text = t; store.save('notes', n); }
       }
+      // Andre personer kan pege på denne i deres felter.
+      for (const p of people.values()) {
+        let changed = false;
+        for (const f of p.fields) {
+          const t = renameInText(f.value, person, next, people.values());
+          if (t !== f.value) { f.value = t; changed = true; }
+        }
+        if (changed && p !== person) store.save('people', p);
+      }
     }
     person.name = next;
     delete drafts[person.id];
@@ -769,6 +793,7 @@ function personView(person) {
   /** Punkterne i et felt. Retur eller + giver et nyt punkt, og tomme punkter forsvinder igen. */
   function entryList(f, placeholder, single) {
     const list = h('div', { class: 'entries' });
+    const picks = h('div', { class: 'chips picks', hidden: true });
     const areas = () => [...list.querySelectorAll('textarea')];
     const more = !single && h('button', {
       type: 'button', class: 'more', onmousedown: e => e.preventDefault(),
@@ -787,7 +812,43 @@ function personView(person) {
     function add(value, after) {
       const area = h('textarea', { rows: 1, placeholder, enterkeyhint: single ? 'done' : 'enter' });
       area.value = value;
-      const entry = h('div', { class: 'entry' }, area);
+      // Et punkt med en forbindelse vises som et link, indtil man retter i det.
+      const view = h('div', { class: 'linked', hidden: true });
+      const entry = h('div', { class: 'entry' }, area, view);
+      const showView = () => {
+        const link = !single && document.activeElement !== area && findMentions(area.value, people.values()).length > 0;
+        view.hidden = !link;
+        area.hidden = link;
+        if (link) view.replaceChildren(personText(area.value));
+        else if (list.isConnected) autoGrow(area);
+      };
+      const edit = () => {
+        area.hidden = false;
+        view.hidden = true;
+        autoGrow(area);
+        area.focus();
+      };
+      area.edit = edit;
+      view.addEventListener('click', e => {
+        if (!e.target.closest('a')) edit();
+      });
+      const showOptions = () => {
+        const found = single || document.activeElement !== area ? []
+          : options(area.value, area.selectionStart, f.label, sortedPeople(), person);
+        picks.hidden = !found.length;
+        picks.replaceChildren(...found.map(o => h('button', {
+          type: 'button', class: 'chip', onmousedown: e => e.preventDefault(),
+          onclick: () => {
+            const other = o.person ?? addPerson(o.create);
+            area.value = `${area.value.slice(0, o.start)}@${other.name}${area.value.slice(o.end)}`.trim();
+            sync();
+            area.blur();
+            showView();
+            picks.hidden = true;
+          },
+        }, o.person ? avatar(o.person) : icon('plus'), o.person ? o.person.name : `Opret ${o.create}`)));
+      };
+      area.addEventListener('focus', showOptions);
       const drop = () => { entry.remove(); sync(); };
       area.addEventListener('input', () => {
         const [first, ...rest] = area.value.split('\n');
@@ -802,27 +863,30 @@ function personView(person) {
         }
         sync();
         autoGrow(area);
+        showOptions();
       });
       area.addEventListener('keydown', e => {
         const before = entry.previousElementSibling?.querySelector('textarea');
         if (e.key !== 'Backspace' || area.value || !before) return;
         e.preventDefault();
-        before.focus();
+        before.edit();
         drop();
       });
       // Vent lidt, så et tryk på noget længere nede ikke rammer ved siden af.
+      area.addEventListener('blur', showView);
       area.addEventListener('blur', () => setTimeout(() => {
+        if (!list.contains(document.activeElement)) picks.hidden = true;
         if (entry.isConnected && !area.value.trim() && areas().length > 1 && document.activeElement !== area) drop();
       }, 200));
       if (after) after.after(entry); else list.append(entry);
-      if (list.isConnected) autoGrow(area);
+      showView();
       rename();
       return area;
     }
     const start = single ? [f.value.replace(/\n/g, ' ')] : entries(f.value);
     (start.length ? start : ['']).forEach(v => add(v));
     if (more) more.hidden = !f.value.trim();
-    return { list, more, rename, focus: () => areas()[0].focus() };
+    return { list, more, picks, rename, focus: () => areas()[0].edit() };
   }
 
   function fieldRow(f) {
@@ -830,7 +894,7 @@ function personView(person) {
     const value = entryList(f, isBirthday ? 'Fx 22. august 1990' : 'Tilføj', isBirthday);
     if (DEFAULT_FIELDS.includes(f.label) && !f.custom) {
       const row = h('div', { class: 'field' },
-        h('span', { class: 'label', onclick: value.focus }, f.label), value.list, value.more);
+        h('span', { class: 'label', onclick: value.focus }, f.label), value.list, value.more, value.picks);
       if (isBirthday) {
         const help = h('p', { class: 'sub help' }, 'Skriv dag og måned, fx 22. august. Så kommer den med under Kommende.');
         const check = () => { help.hidden = !f.value.trim() || findDate(f.value, { whole: true })?.date.length === 10; };
@@ -872,7 +936,7 @@ function personView(person) {
           run: () => { person.fields.splice(at, 0, f); touch(); if (row.isConnected || shown === `/person/${person.id}`) render(); },
         });
       },
-    }, icon('close')));
+    }, icon('close')), value.picks);
     return row;
   }
   // Tomme standardfelter ligger som små knapper, så det, du ved, står øverst.
@@ -922,6 +986,10 @@ function personView(person) {
     type: 'button', class: 'plain', disabled: !person.name,
     onclick: () => { commitName(); startNote(`@${person.name} `); },
   }, icon('plus'), `Ny note om ${person.name || 'personen'}`);
+
+  const related = connections(person, people.values());
+  const relatedEl = related.length > 0 && h('section', { class: 'timeline' }, h('h2', {}, 'Forbundet med'),
+    h('ul', {}, related.map(c => personRow(c.person, c.as))));
 
   const factRow = f => h('li', { class: `fact ${f.kind}` },
     h('button', { type: 'button', class: 'fact-text', 'aria-label': `Ret: ${f.text}`, onclick: () => openFact({ fact: f, person }) },
@@ -979,7 +1047,7 @@ function personView(person) {
       }, icon('trash'))),
       h('div', { class: 'scroll card' },
         h('div', { class: `hero ink${person.ink}` }, badge, name, error),
-        fieldsEl, h('div', { class: 'chips' }, unused, reuse.slice(0, SHOWN).map(reuseChip), more, addField), facts, addFact, timeline, about)),
+        fieldsEl, h('div', { class: 'chips' }, unused, reuse.slice(0, SHOWN).map(reuseChip), more, addField), relatedEl, facts, addFact, timeline, about)),
     ready: () => {
       for (const a of fieldsEl.querySelectorAll('textarea')) autoGrow(a);
       if (!person.name) name.focus();

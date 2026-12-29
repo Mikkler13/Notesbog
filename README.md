@@ -42,6 +42,7 @@ npm run stamp   # sæt ny version i sw.js, før du pusher ændringer
 | `js/categories.js` | Dine egne kategorier på personkort |
 | `js/factsheet.js` | Arket til fakta, citater og begivenheder |
 | `js/dates.js` | Læser danske datoer og finder de kommende |
+| `js/relations.js` | Forbindelser mellem personer |
 | `js/search.js` | Søgning |
 | `js/backup.js` | Kopi, gendannelse og Markdown |
 | `js/speech.js` | Kobler navne i dikteret tekst |

@@ -117,7 +117,7 @@ export function exportFiles(notes, people, now = new Date()) {
   for (const [date, texts] of [...days].sort()) files.push([`Dagbog/${date}.md`, `${texts.join('\n\n---\n\n')}\n`]);
 
   for (const p of people) {
-    const top = p.fields.filter(f => f.value.trim()).map(f => `${JSON.stringify(f.label || 'Andet')}: ${yaml(entries(f.value))}`);
+    const top = p.fields.filter(f => f.value.trim()).map(f => `${JSON.stringify(f.label || 'Andet')}: ${yaml(entries(linked(f.value)))}`);
     const section = (kind, title) => {
       const list = p.facts.filter(f => f.kind === kind);
       if (!list.length) return '';
@@ -182,6 +182,7 @@ export function merge(backup, notes, people) {
   const now = new Map([...people].map(p => [p.id, p]));
   const changed = new Map();
   const finalName = new Map();
+  const copied = []; // felter fra kopien, hvor navne kan have skiftet
   const put = p => { now.set(p.id, p); changed.set(p.id, p); };
   for (const p of backup.people) {
     const mine = now.get(p.id);
@@ -193,8 +194,14 @@ export function merge(backup, notes, people) {
       for (const f of p.fields.filter(x => x.value.trim())) {
         const same = both.fields.filter(x => x.label === f.label);
         const empty = same.find(x => !x.value.trim());
-        if (empty) empty.value = f.value;
-        else if (!same.some(x => x.value === f.value)) both.fields.push({ ...f, custom: true });
+        if (empty) {
+          empty.value = f.value;
+          copied.push(empty);
+        } else if (!same.some(x => x.value === f.value)) {
+          const extra = { ...f, custom: true };
+          both.fields.push(extra);
+          copied.push(extra);
+        }
       }
       both.facts.push(...p.facts.filter(f => !both.facts.some(x => x.id === f.id)));
       both.updatedAt = Math.max(both.updatedAt, p.updatedAt) + 1;
@@ -203,19 +210,22 @@ export function merge(backup, notes, people) {
     } else {
       let name = p.name;
       for (let i = 2; [...now.values()].some(x => x.id !== p.id && sameName(x.name, name)); i++) name = `${p.name} ${i}`;
-      put({ ...p, name });
+      const row = { ...p, name, fields: p.fields.map(f => ({ ...f })) };
+      copied.push(...row.fields);
+      put(row);
       finalName.set(p.id, name);
     }
   }
+  const relink = text => {
+    for (const p of backup.people) {
+      if (finalName.get(p.id) !== p.name) text = renameInText(text, p, finalName.get(p.id), backup.people);
+    }
+    return text;
+  };
+  for (const f of copied) f.value = relink(f.value);
   const have = new Map([...notes].map(n => [n.id, n]));
   const newNotes = backup.notes
     .filter(n => !have.has(n.id) || have.get(n.id).updatedAt < n.updatedAt)
-    .map(n => {
-      let text = n.text;
-      for (const p of backup.people) {
-        if (finalName.get(p.id) !== p.name) text = renameInText(text, p, finalName.get(p.id), backup.people);
-      }
-      return { ...n, text };
-    });
+    .map(n => ({ ...n, text: relink(n.text) }));
   return { notes: newNotes, people: [...changed.values()] };
 }
